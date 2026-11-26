@@ -21,10 +21,12 @@ import sys
 import urllib.request
 
 CATALOG = "data/catalog/footage_slim.json.gz"
-EXPECT_N = 464016
+EXPECT_N = 874291
 KEYS = {"id", "clipName", "durationMs", "durationS", "frameRate", "width",
         "height", "resolution", "orientation", "thumbnailUrl", "videoUrl",
         "isNew", "isOriginal", "categories", "tags", "camera", "artlistUrl"}
+ENRICH_KEYS = {"filmMakerId", "filmMakerName", "storyId", "storyName",
+               "clipPath", "availableFormats", "isVfx", "isMadeWithAi"}
 
 PASS, FAIL = 0, 0
 
@@ -53,7 +55,7 @@ try:
     # read header keys by streaming the first bytes as text
     head = f.read(400).decode("utf-8", "ignore")
     check("catalog file present + gzipped", True)
-    check("schema stamp v1.0", "artlist-footage-catalog/1.0" in head)
+    check("schema stamp v1.1", "artlist-footage-catalog/1.1" in head)
     f.close()
 except Exception as e:
     check("catalog file present", False, str(e))
@@ -62,14 +64,18 @@ except Exception as e:
 print("2)-7) streaming record checks")
 import ijson
 n = 0
+enriched = 0
 bad_keys = bad_durs = bad_res = bad_or = bad_thumb = bad_video = bad_url = dup = 0
 ids = set()
 samples = []
 with gzip.open(CATALOG) as f:
     for rec in ijson.items(f, "clips.item"):
         n += 1
-        if set(rec.keys()) != KEYS:
+        rk = set(rec.keys())
+        if not (rk == KEYS or rk == KEYS | ENRICH_KEYS):
             bad_keys += 1
+        elif ENRICH_KEYS & rk:
+            enriched += 1
         cid = rec.get("id")
         if cid in ids:
             dup += 1
@@ -84,7 +90,7 @@ with gzip.open(CATALOG) as f:
         if rec.get("resolution") != res_class(rec.get("width"), rec.get("height")):
             bad_res += 1
         o = rec.get("orientation")
-        if o not in ("HORIZONTAL", "VERTICAL"):
+        if o not in ("HORIZONTAL", "VERTICAL", "SQUARE"):
             bad_or += 1
         if not rec.get("thumbnailUrl"):
             bad_thumb += 1
@@ -105,6 +111,7 @@ check("orientation valid enum", bad_or == 0, f"{bad_or} bad")
 check("every record has thumbnailUrl", bad_thumb == 0, f"{bad_thumb} missing")
 check("videoUrl null (login-gated upstream)", bad_video == 0, f"{bad_video} non-null")
 check("artlistUrl well-formed", bad_url == 0, f"{bad_url} bad")
+check("enrichment joined (295,558 expected)", enriched == 295558, f"{enriched}")
 
 if "--cdn" in sys.argv:
     print("8) CDN live probes")
